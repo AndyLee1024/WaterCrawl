@@ -49,6 +49,24 @@ class PageOptionSerializer(serializers.Serializer):
     extra_headers = serializers.JSONField(required=False, default=dict)
     actions = ActionSerializer(required=False, many=True, default=[])
     ignore_rendering = serializers.BooleanField(required=False, default=False)
+    use_curl_cffi = serializers.BooleanField(
+        required=False, default=settings.SCRAPY_CURL_CFFI_ENABLED
+    )
+    curl_cffi_impersonate = serializers.CharField(
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        default=settings.SCRAPY_CURL_CFFI_IMPERSONATE,
+    )
+    curl_cffi_timeout = serializers.FloatField(
+        required=False, allow_null=True, default=settings.SCRAPY_CURL_CFFI_TIMEOUT
+    )
+    curl_cffi_allow_redirects = serializers.BooleanField(
+        required=False, default=settings.SCRAPY_CURL_CFFI_ALLOW_REDIRECTS
+    )
+    curl_cffi_verify = serializers.BooleanField(
+        required=False, default=settings.SCRAPY_CURL_CFFI_VERIFY
+    )
 
 
 class SpiderOptionSerializer(serializers.Serializer):

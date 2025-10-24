@@ -63,6 +63,7 @@ SPIDER_MIDDLEWARES = {
 # See https://docs.scrapy.org/en/latest/topics/downloader-middleware.html
 DOWNLOADER_MIDDLEWARES = {
     "spider.middlewares.LimitRequestsMiddleware": 543,
+    "spider.middlewares.CurlCFFIDownloaderMiddleware": 548,
     "spider.middlewares.PlaywrightMiddleware": 560,
 }
 
@@ -121,6 +122,12 @@ LOG_LEVEL = settings.SCRAPY_LOG_LEVEL
 
 PLAYWRIGHT_SERVER = settings.PLAYWRIGHT_SERVER
 PLAYWRIGHT_API_KEY = settings.PLAYWRIGHT_API_KEY
+
+CURL_CFFI_ENABLED = settings.SCRAPY_CURL_CFFI_ENABLED
+CURL_CFFI_IMPERSONATE = settings.SCRAPY_CURL_CFFI_IMPERSONATE
+CURL_CFFI_TIMEOUT = settings.SCRAPY_CURL_CFFI_TIMEOUT
+CURL_CFFI_ALLOW_REDIRECTS = settings.SCRAPY_CURL_CFFI_ALLOW_REDIRECTS
+CURL_CFFI_VERIFY = settings.SCRAPY_CURL_CFFI_VERIFY
 
 DEPTH_STATS_VERBOSE = True
 

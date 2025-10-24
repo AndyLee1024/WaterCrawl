@@ -1,9 +1,18 @@
 import traceback
+from typing import Optional
 
 import httpx
 from scrapy import signals
 from scrapy.exceptions import IgnoreRequest
 from scrapy.http import HtmlResponse
+from scrapy.http.headers import Headers
+from scrapy.utils.python import to_bytes
+from twisted.internet.threads import deferToThread
+
+try:
+    from curl_cffi import requests as curl_requests
+except ImportError:  # pragma: no cover - optional dependency
+    curl_requests = None
 
 from core.services import CrawlHelpers, BasePubSupService
 
@@ -161,3 +170,148 @@ class LimitRequestsMiddleware:
 
     def process_exception(self, request, exception, spider):
         return None
+
+
+class CurlCFFIDownloaderMiddleware:
+    """Downloader middleware that leverages curl-cffi for impersonated requests."""
+
+    def __init__(
+        self,
+        crawler,
+        enabled: bool,
+        default_impersonate: Optional[str],
+        default_timeout: Optional[float],
+        default_allow_redirects: bool,
+        default_verify: bool,
+    ):
+        self.crawler = crawler
+        self.global_enabled = enabled
+        self.default_impersonate = default_impersonate
+        self.default_timeout = default_timeout
+        self.default_allow_redirects = default_allow_redirects
+        self.default_verify = default_verify
+        self._missing_dependency_reported = False
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        settings = crawler.settings
+        return cls(
+            crawler=crawler,
+            enabled=settings.getbool("CURL_CFFI_ENABLED"),
+            default_impersonate=settings.get("CURL_CFFI_IMPERSONATE"),
+            default_timeout=settings.get("CURL_CFFI_TIMEOUT"),
+            default_allow_redirects=settings.getbool("CURL_CFFI_ALLOW_REDIRECTS", True),
+            default_verify=settings.getbool("CURL_CFFI_VERIFY", True),
+        )
+
+    def process_request(self, request, spider):
+        should_use = request.meta.get("use_curl_cffi")
+        if should_use is None:
+            should_use = self.global_enabled
+
+        if not should_use:
+            return None
+
+        if curl_requests is None:
+            if not self._missing_dependency_reported:
+                spider.logger.warning(
+                    "curl_cffi is not installed; falling back to Scrapy downloader."
+                )
+                self._missing_dependency_reported = True
+            return None
+
+        return deferToThread(self._download, request, spider)
+
+    def _download(self, request, spider):
+        impersonate = request.meta.get("curl_cffi_impersonate") or self.default_impersonate
+        timeout = request.meta.get("curl_cffi_timeout")
+        if timeout is None:
+            timeout = request.meta.get("download_timeout") or self.default_timeout
+
+        allow_redirects = request.meta.get("curl_cffi_allow_redirects")
+        if allow_redirects is None:
+            allow_redirects = self.default_allow_redirects
+
+        verify = request.meta.get("curl_cffi_verify")
+        if verify is None:
+            verify = self.default_verify
+
+        headers = request.headers.to_unicode_dict()
+        data = request.body if request.method not in {"GET", "HEAD"} else None
+        cookies = request.cookies if request.cookies else None
+        proxies = self._build_proxies(request)
+
+        request_kwargs = {
+            "method": request.method,
+            "url": request.url,
+            "headers": headers,
+            "cookies": cookies,
+            "data": data,
+            "allow_redirects": allow_redirects,
+            "verify": verify,
+        }
+
+        if timeout is not None:
+            request_kwargs["timeout"] = timeout
+
+        if proxies:
+            request_kwargs["proxies"] = proxies
+
+        if impersonate:
+            request_kwargs["impersonate"] = impersonate
+
+        try:
+            response = curl_requests.request(**request_kwargs)
+        except Exception as exc:  # pragma: no cover - network errors are runtime specific
+            spider.logger.error(
+                "curl-cffi request failed for %s: %s", request.url, exc, exc_info=True
+            )
+            raise
+
+        scrapy_headers = Headers()
+        for key, value in response.headers.items():
+            if isinstance(value, (list, tuple)):
+                for item in value:
+                    scrapy_headers.appendlist(to_bytes(key), to_bytes(item))
+            else:
+                scrapy_headers.appendlist(to_bytes(key), to_bytes(value))
+
+        request.meta["curl_cffi"] = True
+        self.crawler.stats.inc_value("curl_cffi/response_count")
+
+        return HtmlResponse(
+            url=response.url,
+            status=response.status_code,
+            headers=scrapy_headers,
+            body=response.content,
+            encoding=response.encoding or "utf-8",
+            request=request,
+        )
+
+    @staticmethod
+    def _build_proxies(request):
+        proxy = request.meta.get("proxy_object")
+        if not proxy:
+            return None
+
+        auth = ""
+        username = proxy.get("username")
+        password = proxy.get("password")
+        if username:
+            auth = username
+            if password:
+                auth += f":{password}"
+        elif password:
+            auth = password
+
+        if auth:
+            auth += "@"
+
+        host = proxy.get("host")
+        port = proxy.get("port")
+        proxy_type = proxy.get("type", "http")
+        if not host or not port:
+            return None
+
+        proxy_url = f"{proxy_type}://{auth}{host}:{port}"
+        return {"http": proxy_url, "https": proxy_url}

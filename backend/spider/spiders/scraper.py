@@ -47,14 +47,23 @@ class SiteScrapper(Spider):
     def start_requests(self) -> Iterable[Request]:
         for url in self.crawler_service.crawl_request.urls:
             self.pubsub_service.send_feed("Starting crawl for URL: {}".format(url))
+            meta = {
+                "proxy_object": self.crawler_service.proxy_object,
+                "skip_playwright": self.helpers.ignore_rendering
+                or self.helpers.use_curl_cffi,
+                "use_curl_cffi": self.helpers.use_curl_cffi,
+                "curl_cffi_impersonate": self.helpers.curl_cffi_impersonate,
+                "curl_cffi_timeout": self.helpers.curl_cffi_timeout,
+                "curl_cffi_allow_redirects": self.helpers.curl_cffi_allow_redirects,
+                "curl_cffi_verify": self.helpers.curl_cffi_verify,
+            }
+            if self.helpers.curl_cffi_timeout is not None:
+                meta["download_timeout"] = self.helpers.curl_cffi_timeout
             yield Request(
                 url=url,
                 callback=self.parse,
                 errback=self.crawl_error,
-                meta={
-                    "proxy_object": self.crawler_service.proxy_object,
-                    "skip_playwright": self.helpers.ignore_rendering,
-                },
+                meta=meta,
             )
 
     def crawl_error(self, failure):
@@ -93,7 +102,18 @@ class SiteScrapper(Spider):
                     errback=self.crawl_error,
                     meta={
                         "proxy_object": self.crawler_service.proxy_object,
-                        "skip_playwright": self.helpers.ignore_rendering,
+                        "skip_playwright": self.helpers.ignore_rendering
+                        or self.helpers.use_curl_cffi,
+                        "use_curl_cffi": self.helpers.use_curl_cffi,
+                        "curl_cffi_impersonate": self.helpers.curl_cffi_impersonate,
+                        "curl_cffi_timeout": self.helpers.curl_cffi_timeout,
+                        "curl_cffi_allow_redirects": self.helpers.curl_cffi_allow_redirects,
+                        "curl_cffi_verify": self.helpers.curl_cffi_verify,
+                        **(
+                            {"download_timeout": self.helpers.curl_cffi_timeout}
+                            if self.helpers.curl_cffi_timeout is not None
+                            else {}
+                        ),
                     },
                 )
 
