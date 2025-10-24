@@ -235,6 +235,49 @@ class CrawlHelpers(BaseHelpers):
     def actions(self):
         return self.crawl_request.options.get("page_options", {}).get("actions", [])
 
+    @cached_property
+    def use_curl_cffi(self) -> bool:
+        value = self.crawl_request.options.get("page_options", {}).get(
+            "use_curl_cffi", settings.SCRAPY_CURL_CFFI_ENABLED
+        )
+        return bool(value)
+
+    @cached_property
+    def curl_cffi_impersonate(self) -> Optional[str]:
+        value = self.crawl_request.options.get("page_options", {}).get(
+            "curl_cffi_impersonate", settings.SCRAPY_CURL_CFFI_IMPERSONATE
+        )
+        return value or None
+
+    @cached_property
+    def curl_cffi_timeout(self) -> Optional[float]:
+        value = self.crawl_request.options.get("page_options", {}).get(
+            "curl_cffi_timeout", settings.SCRAPY_CURL_CFFI_TIMEOUT
+        )
+        if value is not None:
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                return None
+
+        if self.timeout:
+            return self.timeout / 1000
+        return None
+
+    @cached_property
+    def curl_cffi_allow_redirects(self) -> bool:
+        value = self.crawl_request.options.get("page_options", {}).get(
+            "curl_cffi_allow_redirects", settings.SCRAPY_CURL_CFFI_ALLOW_REDIRECTS
+        )
+        return bool(value)
+
+    @cached_property
+    def curl_cffi_verify(self) -> bool:
+        value = self.crawl_request.options.get("page_options", {}).get(
+            "curl_cffi_verify", settings.SCRAPY_CURL_CFFI_VERIFY
+        )
+        return bool(value)
+
     def get_plugins(self):
         for item in settings.WATERCRAWL_PLUGINS:
             plugin = load_class_by_name(item)
@@ -795,6 +838,11 @@ class CrawlerService:
             "extra_headers": {},
             "actions": [],
             "ignore_rendering": False,
+            "use_curl_cffi": settings.SCRAPY_CURL_CFFI_ENABLED,
+            "curl_cffi_impersonate": settings.SCRAPY_CURL_CFFI_IMPERSONATE,
+            "curl_cffi_timeout": settings.SCRAPY_CURL_CFFI_TIMEOUT,
+            "curl_cffi_allow_redirects": settings.SCRAPY_CURL_CFFI_ALLOW_REDIRECTS,
+            "curl_cffi_verify": settings.SCRAPY_CURL_CFFI_VERIFY,
         }
 
         # Merge with provided options (user overrides default)
